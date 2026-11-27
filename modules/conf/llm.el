@@ -5,6 +5,7 @@
 ;;; Code:
 
 (use-package gptel
+  :disabled t
   :commands (gptel)
   :custom
   (gptel-model "mistral-7b-openorca.Q4_0.gguf") ;Pick your default model
@@ -21,8 +22,7 @@
   (gptel-default-session "*GPT*")
   )
 
-(use-package agent-shell
-  :commands (agent-shell agent-shell-kiro-start-agent))
+(use-package agent-shell)
 
 (use-package agent-shell-sidebar
   :after agent-shell

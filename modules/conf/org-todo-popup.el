@@ -128,8 +128,8 @@
     ("BLOCK" '(:foreground "red" :weight bold))
     (_       '(:weight bold))))
 
-(defun dh/org-todo-popup--display (buf)
-  "Display BUF as a bottom popup."
+(defun dh/org-todo-popup--display (buf &optional no-select)
+  "Display BUF as a bottom popup.  Select it unless NO-SELECT is non-nil."
   (let* ((height (min 25 (with-current-buffer buf
                            (+ 2 (count-lines (point-min) (point-max))))))
          (win (display-buffer-in-side-window
@@ -137,7 +137,64 @@
                `((side . bottom)
                  (window-height . ,height)
                  (slot . 0)))))
-    (select-window win)
+    (unless no-select (select-window win))
     (set-window-dedicated-p win t)))
+
+;;; Periodic popup
+
+(defcustom dh/org-todo-popup-times '("11:00" "14:00" "17:00")
+  "Daily times (HH:MM, 24h) at which the TODO list pops up."
+  :type '(repeat string)
+  :group 'org)
+
+(defcustom dh/org-todo-popup-duration nil
+  "Seconds the automatic popup stays open.  Nil keeps it until closed."
+  :type '(choice (const nil) integer)
+  :group 'org)
+
+(defvar dh/org-todo-popup--timers nil
+  "Timers that show the TODO popup at the scheduled times.")
+
+(defun dh/org-todo-popup--auto ()
+  "Show the TODO popup without taking focus.
+Close it after `dh/org-todo-popup-duration' seconds, if that is set."
+  (let ((buf (get-buffer "*Org Todo Popup*")))
+    ;; Skip when busy typing in the minibuffer or the popup is already open.
+    (unless (or (active-minibuffer-window)
+                (and buf (get-buffer-window buf)))
+      (let ((todos (dh/org-todo-popup--collect))
+            (buf (get-buffer-create "*Org Todo Popup*")))
+        (when todos
+          (with-current-buffer buf
+            (dh/org-todo-popup--render todos))
+          (dh/org-todo-popup--display buf t)
+          (when dh/org-todo-popup-duration
+            (run-with-timer dh/org-todo-popup-duration nil
+                            (lambda ()
+                              (when-let* ((b (get-buffer "*Org Todo Popup*"))
+                                          (w (get-buffer-window b)))
+                                ;; Leave it open if the user moved into it.
+                                (unless (eq w (selected-window))
+                                  (delete-window w)))))))))))
+
+(defun dh/org-todo-popup-timer-start ()
+  "Start (or restart) the periodic TODO popup."
+  (interactive)
+  (dh/org-todo-popup-timer-stop)
+  ;; `run-at-time' with a "HH:MM" string fires at the next such time,
+  ;; then repeats every 24 hours.
+  (setq dh/org-todo-popup--timers
+        (mapcar (lambda (time)
+                  (run-at-time time (* 24 60 60) #'dh/org-todo-popup--auto))
+                dh/org-todo-popup-times))
+  (message "Org TODO popup at %s" (string-join dh/org-todo-popup-times ", ")))
+
+(defun dh/org-todo-popup-timer-stop ()
+  "Stop the scheduled TODO popups."
+  (interactive)
+  (mapc #'cancel-timer dh/org-todo-popup--timers)
+  (setq dh/org-todo-popup--timers nil))
+
+(dh/org-todo-popup-timer-start)
 
 ;;; org-todo-popup.el ends here
