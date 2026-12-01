@@ -22,7 +22,7 @@
     (erase-buffer)
     (special-mode)
     (insert (propertize "  TODO List" 'face '(:height 1.3 :weight bold))
-            (propertize "  [t] cycle  [d] done  [RET] goto  [q] close\n" 'face 'font-lock-comment-face))
+            (propertize "  [t] cycle  [p] priority  [d] done  [RET] goto  [q] close\n" 'face 'font-lock-comment-face))
     (insert (make-string 40 ?─) "\n\n")
     (if todos
         (dolist (item todos)
@@ -30,9 +30,14 @@
                 (title (plist-get item :title))
                 (file  (plist-get item :file))
                 (marker (plist-get item :marker))
+                (priority (plist-get item :priority))
                 (beg (point)))
             (insert (propertize (format "  %-6s" state)
                                 'face (dh/org-todo-popup--state-face state))
+                    (if priority
+                        (propertize (format " [#%c] " priority)
+                                    'face (dh/org-todo-popup--priority-face priority))
+                      "      ")
                     (format " %s" title)
                     (propertize (format "  (%s)" (file-name-nondirectory file))
                                 'face 'font-lock-comment-face)
@@ -41,12 +46,14 @@
       (insert "  No TODO items found.\n"))
     (goto-char (point-min))
     (local-set-key (kbd "t") #'dh/org-todo-popup-cycle)
+    (local-set-key (kbd "p") #'dh/org-todo-popup-priority)
     (local-set-key (kbd "d") #'dh/org-todo-popup-done)
     (local-set-key (kbd "RET") #'dh/org-todo-popup-goto)
     (when (bound-and-true-p evil-local-mode)
       (setq-local evil-normal-state-local-map
                   (let ((map (make-sparse-keymap)))
                     (define-key map (kbd "t") #'dh/org-todo-popup-cycle)
+                    (define-key map (kbd "p") #'dh/org-todo-popup-priority)
                     (define-key map (kbd "d") #'dh/org-todo-popup-done)
                     (define-key map (kbd "RET") #'dh/org-todo-popup-goto)
                     (define-key map (kbd "q") #'quit-window)
@@ -70,6 +77,24 @@
           (goto-char marker)
           (org-todo next))
         (message "State: %s → %s" current next)
+        (dh/org-todo-popup--refresh)))))
+
+(defvar dh/org-todo-popup-priorities '("A" "B" "C" "none")
+  "Priorities available for selection.  \"none\" removes the priority.")
+
+(defun dh/org-todo-popup-priority ()
+  "Set the org priority of the item on the current line."
+  (interactive)
+  (when-let ((marker (get-text-property (point) 'dh/org-marker)))
+    (when (marker-buffer marker)
+      (let ((choice (completing-read "Priority: " dh/org-todo-popup-priorities nil t)))
+        (with-current-buffer (marker-buffer marker)
+          (goto-char marker)
+          (if (string= choice "none")
+              (org-priority 'remove)
+            (org-priority (string-to-char choice)))
+          (save-buffer))
+        (message "Priority: %s" choice)
         (dh/org-todo-popup--refresh)))))
 
 (defun dh/org-todo-popup-goto ()
@@ -111,13 +136,32 @@
                (when (and state (not (string= state "DONE")))
                  (push (list :state state
                              :title (org-get-heading t t t t)
+                             :priority (dh/org-todo-popup--priority-at-point)
                              :file file
                              :marker (point-marker))
                        items))))))))
     (sort (nreverse items)
           (lambda (a b)
-            (< (or (cl-position (plist-get a :state) dh/org-todo-popup-order :test #'string=) 99)
-               (or (cl-position (plist-get b :state) dh/org-todo-popup-order :test #'string=) 99))))))
+            (let ((sa (or (cl-position (plist-get a :state) dh/org-todo-popup-order :test #'string=) 99))
+                  (sb (or (cl-position (plist-get b :state) dh/org-todo-popup-order :test #'string=) 99))
+                  (pa (or (plist-get a :priority) 999))
+                  (pb (or (plist-get b :priority) 999)))
+              (or (< sa sb)
+                  (and (= sa sb) (< pa pb))))))))
+
+(defun dh/org-todo-popup--priority-at-point ()
+  "Return the priority character of the heading at point, or nil."
+  (save-excursion
+    (org-back-to-heading t)
+    (when (looking-at org-priority-regexp)
+      (string-to-char (match-string 2)))))
+
+(defun dh/org-todo-popup--priority-face (priority)
+  "Return face for PRIORITY character."
+  (pcase priority
+    (?A '(:foreground "red" :weight bold))
+    (?B '(:foreground "orange"))
+    (_  '(:foreground "gray60"))))
 
 (defun dh/org-todo-popup--state-face (state)
   "Return face for todo STATE."
