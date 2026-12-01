@@ -182,7 +182,11 @@
   :custom
   (warning-suppress-types '((evil-collection)))
   (evil-collection-setup-minibuffer nil)
-  (evil-collection-repl-submit-state 'insert)
+  ;; RET submits in REPLs (eshell, agent-shell...) in insert and normal state.
+  ;; Replaces the removed `evil-collection-repl-submit-state'.
+  (evil-collection-binding-overrides
+   '((repl-submit  :state (normal insert))
+     (repl-newline :enabled nil)))
   ;; (evil-collection-unimpaired-mode -1)
   :general
   (
